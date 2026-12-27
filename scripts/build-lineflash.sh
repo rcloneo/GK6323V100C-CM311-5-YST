@@ -90,11 +90,11 @@ build_rootfs() {
     "$DEBIAN_MIRROR" "$DEBIAN_SUITE" > "$debroot/etc/apt/sources.list"
   local apt_opts=(
     -o "Dir=$debroot"
-    -o Dir::Etc::sourcelist=etc/apt/sources.list
+    -o "Dir::Etc::sourcelist=$debroot/etc/apt/sources.list"
     -o Dir::Etc::sourceparts=-
     -o APT::Architecture=arm64
     -o APT::Architectures=arm64
-    -o Dir::State::status=var/lib/dpkg/status
+    -o "Dir::State::status=$debroot/var/lib/dpkg/status"
   )
   apt-get "${apt_opts[@]}" update -qq
   (cd "$debroot/var/cache/apt/archives" && \
