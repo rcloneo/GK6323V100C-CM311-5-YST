@@ -23,6 +23,7 @@ need() { command -v "$1" >/dev/null 2>&1 || { echo "missing command: $1" >&2; ex
 
 install_host_deps() {
   export DEBIAN_FRONTEND=noninteractive
+  dpkg --add-architecture arm64
   apt-get update
   apt-get install -y --no-install-recommends \
     build-essential git python3 pkg-config bc bison flex rsync perl \
@@ -31,20 +32,16 @@ install_host_deps() {
     device-tree-compiler u-boot-tools kmod \
     debootstrap qemu-user-static binfmt-support e2fsprogs dosfstools \
     libdrm-dev:arm64 libudev-dev:arm64 libc6-dev:arm64 linux-libc-dev:arm64
-  dpkg --add-architecture arm64 || true
-  apt-get update
-  apt-get install -y --no-install-recommends \
-    libdrm-dev:arm64 libudev-dev:arm64 libc6-dev:arm64 linux-libc-dev:arm64
   update-binfmts --enable qemu-aarch64 || true
 }
 
 checkout() {
   local url=$1 sha=$2 dir=$3
   if [[ ! -d "$dir/.git" ]]; then
-    git clone --quiet "$url" "$dir"
+    git clone --quiet --filter=blob:none --no-checkout "$url" "$dir"
   fi
-  git -C "$dir" fetch --quiet origin "$sha"
-  git -C "$dir" checkout --quiet --detach "$sha"
+  git -C "$dir" fetch --quiet --depth=1 origin "$sha"
+  git -C "$dir" checkout --quiet --detach FETCH_HEAD
   echo "checked out $dir @ $sha"
 }
 
