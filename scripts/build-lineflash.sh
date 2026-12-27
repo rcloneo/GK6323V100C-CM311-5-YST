@@ -94,18 +94,26 @@ EOF
     dpkg -x "$deb" "$rootfs"
   done
   rm -f "$rootfs"/var/cache/apt/archives/*.deb
+  # dpkg -x turns usrmerge symlinks (/lib, /bin, /sbin) into real directories
+  # when a package ships files under those legacy paths; restore them.
+  for d in lib bin sbin lib64; do
+    if [[ -d "$rootfs/$d" && ! -L "$rootfs/$d" && -d "$rootfs/usr/$d" ]]; then
+      cp -a "$rootfs/$d/." "$rootfs/usr/$d/"
+      rm -rf "$rootfs/$d"
+      ln -s "usr/$d" "$rootfs/$d"
+    fi
+  done
   mkdir -p "$rootfs/var/lib/bluetooth"
   chroot "$rootfs" groupadd -f bluetooth
   chroot "$rootfs" useradd -r -g bluetooth -s /usr/sbin/nologin bluetooth || true
 
   # Mount pseudo filesystems for chroot configuration
+  ROOTFS_DIR="$rootfs"
+  export ROOTFS_DIR
   mount --bind /dev "$rootfs/dev"
   mount --bind /proc "$rootfs/proc"
   mount --bind /sys "$rootfs/sys"
-  cleanup_mounts() {
-    umount "$rootfs/dev" "$rootfs/proc" "$rootfs/sys" 2>/dev/null || true
-  }
-  trap cleanup_mounts EXIT
+  trap 'umount "$ROOTFS_DIR/dev" "$ROOTFS_DIR/proc" "$ROOTFS_DIR/sys" 2>/dev/null || true' EXIT
 
   tar -xzf "$WS/out/kernel/cm311-5yst/modules.tar.gz" -C "$rootfs"
   local release
@@ -180,7 +188,7 @@ WantedBy=multi-user.target
 EOF
   chroot "$rootfs" systemctl enable rtl8761btv.service resize-rootfs.service serial-getty@ttyAMA0.service
   chroot "$rootfs" passwd -l root
-  cleanup_mounts
+  umount "$rootfs/dev" "$rootfs/proc" "$rootfs/sys" 2>/dev/null || true
   trap - EXIT
   rm -f "$rootfs/usr/bin/qemu-aarch64-static"
 }
