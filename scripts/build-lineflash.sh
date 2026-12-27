@@ -68,12 +68,35 @@ build_rootfs() {
     return 0
   fi
   mkdir -p "$rootfs"
-  local incl="ca-certificates,iptables,iproute2,isc-dhcp-client,kmod,udev,bluez,bluetooth,firmware-realtek,openssh-server,e2fsprogs,procps,nano,less,systemd-sysv,net-tools,iputils-ping,bash-completion"
+  # bluez / bluetooth / firmware-realtek are installed after the second stage
+  # via dpkg -x to avoid postinst service startup inside a QEMU chroot.
+  local incl="ca-certificates,iptables,iproute2,isc-dhcp-client,kmod,udev,openssh-server,e2fsprogs,procps,nano,less,systemd-sysv,net-tools,iputils-ping,bash-completion"
   debootstrap --arch=arm64 --foreign \
     --components=main,contrib,non-free,non-free-firmware \
     --include="$incl" "$DEBIAN_SUITE" "$rootfs" "$DEBIAN_MIRROR"
   cp /usr/bin/qemu-aarch64-static "$rootfs/usr/bin/" 2>/dev/null || true
   chroot "$rootfs" /debootstrap/debootstrap --second-stage
+
+  # Install BlueZ and Realtek firmware without running maintainer scripts
+  cat > "$rootfs/etc/apt/sources.list.d/debian.sources" <<'EOF'
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+  chroot "$rootfs" apt-get update -qq
+  chroot "$rootfs" apt-get install -y -qq -d --no-install-recommends bluez bluetooth firmware-realtek
+  for deb in "$rootfs"/var/cache/apt/archives/bluez_*.deb \
+             "$rootfs"/var/cache/apt/archives/bluetooth_*.deb \
+             "$rootfs"/var/cache/apt/archives/firmware-realtek_*.deb; do
+    [[ -f "$deb" ]] || { echo "missing downloaded package: $deb" >&2; exit 1; }
+    dpkg -x "$deb" "$rootfs"
+  done
+  rm -f "$rootfs"/var/cache/apt/archives/*.deb
+  mkdir -p "$rootfs/var/lib/bluetooth"
+  chroot "$rootfs" groupadd -f bluetooth
+  chroot "$rootfs" useradd -r -g bluetooth -s /usr/sbin/nologin bluetooth || true
 
   # Mount pseudo filesystems for chroot configuration
   mount --bind /dev "$rootfs/dev"
@@ -95,13 +118,6 @@ cm311-5-yst
 EOF
   cat > "$rootfs/etc/fstab" <<'EOF'
 LABEL=CM311_ROOTFS / ext4 defaults,noatime 0 1
-EOF
-  cat > "$rootfs/etc/apt/sources.list.d/debian.sources" <<'EOF'
-Types: deb
-URIs: http://deb.debian.org/debian
-Suites: trixie trixie-updates
-Components: main contrib non-free non-free-firmware
-Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 EOF
   cat > "$rootfs/etc/modules-load.d/bluetooth.conf" <<'EOF'
 hci_uart
