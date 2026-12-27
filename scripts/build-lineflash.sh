@@ -77,23 +77,31 @@ build_rootfs() {
   cp /usr/bin/qemu-aarch64-static "$rootfs/usr/bin/" 2>/dev/null || true
   chroot "$rootfs" /debootstrap/debootstrap --second-stage
 
-  # Install BlueZ and Realtek firmware without running maintainer scripts
-  cat > "$rootfs/etc/apt/sources.list.d/debian.sources" <<'EOF'
-Types: deb
-URIs: http://deb.debian.org/debian
-Suites: trixie trixie-updates
-Components: main contrib non-free non-free-firmware
-Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
-EOF
-  chroot "$rootfs" apt-get update -qq
-  chroot "$rootfs" apt-get install -y -qq -d --no-install-recommends bluez bluetooth firmware-realtek
-  for deb in "$rootfs"/var/cache/apt/archives/bluez_*.deb \
-             "$rootfs"/var/cache/apt/archives/bluetooth_*.deb \
-             "$rootfs"/var/cache/apt/archives/firmware-realtek_*.deb; do
-    [[ -f "$deb" ]] || { echo "missing downloaded package: $deb" >&2; exit 1; }
+  # Download BlueZ and Realtek firmware .debs on the host with an isolated apt
+  # root, then extract with dpkg -x. No chroot/ maintainer scripts are run.
+  local debroot="$WS/debroot"
+  mkdir -p "$debroot/etc/apt/sources.list.d" \
+           "$debroot/var/lib/apt/lists/partial" \
+           "$debroot/var/cache/apt/archives/partial" \
+           "$debroot/var/lib/dpkg"
+  touch "$debroot/var/lib/dpkg/status"
+  printf 'deb [arch=arm64 signed-by=%s] %s %s main contrib non-free non-free-firmware\n' \
+    "$rootfs/usr/share/keyrings/debian-archive-keyring.gpg" \
+    "$DEBIAN_MIRROR" "$DEBIAN_SUITE" > "$debroot/etc/apt/sources.list"
+  local apt_opts=(
+    -o "Dir=$debroot"
+    -o Dir::Etc::sourcelist=etc/apt/sources.list
+    -o Dir::Etc::sourceparts=-
+    -o APT::Architecture=arm64
+    -o APT::Architectures=arm64
+    -o Dir::State::status=var/lib/dpkg/status
+  )
+  apt-get "${apt_opts[@]}" update -qq
+  (cd "$debroot/var/cache/apt/archives" && \
+    apt-get "${apt_opts[@]}" download bluez bluetooth firmware-realtek)
+  for deb in "$debroot/var/cache/apt/archives/"*.deb; do
     dpkg -x "$deb" "$rootfs"
   done
-  rm -f "$rootfs"/var/cache/apt/archives/*.deb
   # dpkg -x turns usrmerge symlinks (/lib, /bin, /sbin) into real directories
   # when a package ships files under those legacy paths; restore them.
   for d in lib bin sbin lib64; do
@@ -104,22 +112,12 @@ EOF
     fi
   done
   mkdir -p "$rootfs/var/lib/bluetooth"
-  chroot "$rootfs" groupadd -f bluetooth
-  chroot "$rootfs" useradd -r -g bluetooth -s /usr/sbin/nologin bluetooth || true
-
-  # Mount pseudo filesystems for chroot configuration
-  ROOTFS_DIR="$rootfs"
-  export ROOTFS_DIR
-  mount --bind /dev "$rootfs/dev"
-  mount --bind /proc "$rootfs/proc"
-  mount --bind /sys "$rootfs/sys"
-  trap 'umount "$ROOTFS_DIR/dev" "$ROOTFS_DIR/proc" "$ROOTFS_DIR/sys" 2>/dev/null || true' EXIT
 
   tar -xzf "$WS/out/kernel/cm311-5yst/modules.tar.gz" -C "$rootfs"
   local release
   release=$(grep '^CONFIG_LOCALVERSION=' "$WS/out/kernel/cm311-5yst/kernel.config" | sed 's/.*"\(.*\)"/\1/')
   release="$(make -s -C "$WS/kernel" kernelversion)$release"
-  chroot "$rootfs" depmod "$release"
+  depmod -b "$rootfs" "$release"
 
   cat > "$rootfs/etc/hostname" <<'EOF'
 cm311-5-yst
@@ -186,10 +184,17 @@ RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target
 EOF
-  chroot "$rootfs" systemctl enable rtl8761btv.service resize-rootfs.service serial-getty@ttyAMA0.service
-  chroot "$rootfs" passwd -l root
-  umount "$rootfs/dev" "$rootfs/proc" "$rootfs/sys" 2>/dev/null || true
-  trap - EXIT
+  # Enable units directly on the host (no chroot required)
+  mkdir -p "$rootfs/etc/systemd/system/multi-user.target.wants" \
+           "$rootfs/etc/systemd/system/getty.target.wants"
+  ln -sf /lib/systemd/system/rtl8761btv.service \
+    "$rootfs/etc/systemd/system/multi-user.target.wants/rtl8761btv.service"
+  ln -sf /lib/systemd/system/resize-rootfs.service \
+    "$rootfs/etc/systemd/system/multi-user.target.wants/resize-rootfs.service"
+  ln -sf /lib/systemd/system/serial-getty@ttyAMA0.service \
+    "$rootfs/etc/systemd/system/getty.target.wants/serial-getty@ttyAMA0.service"
+  # Lock root password for serial console safety
+  sed -i 's/^root:[^:]*:/root:!:/' "$rootfs/etc/shadow"
   rm -f "$rootfs/usr/bin/qemu-aarch64-static"
 }
 
