@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * CM311-5 YST（GK6323V100C）RTL8761BTV 蓝牙节点初步适配片段
+ *
+ * 依据：
+ *  - GK6323V100C/devices/CM311-5S-ZG.md 第 5 节板级硬件拓扑
+ *  - 当贝 4.0 TTL 线刷包 vendor.img:
+ *      etc/bluetooth/rtkbt.conf      -> BtDeviceNode=?/dev/ttyAMA1:H5
+ *      etc/init/*.rc                 -> chmod 600 /dev/ttyAMA1
+ *      firmware/rtl8761b_fw (45576 B), rtl8761b_config (70 B)
+ *      firmware/rtl8761bt_fw (46192 B), rtl8761bt_config (81 B)
+ *      lib/libbt-vendor-rtk.so       -> RTL8761BTV / upio_set_bluetooth_power
+ *  - 当贝 dtbo.img /aliases: uart0=f8b00000, uart2=f8b02000, uart3=f8b03000
+ *  - linux-6.18.y: gk6323v100c.dtsi, drivers/tty/serial/amba-pl011.c,
+ *    drivers/bluetooth/hci_h5.c, drivers/bluetooth/btrtl.c
+ *
+ * 用法：在 gk6323v100c-cm311-5-yst.dts 中 #include 本文件。
+ * 注意：UART2 实例与复位/供电 GPIO 为初步推断，须在 YST 实机确认后定稿。
+ */
+
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	/*
+	 * amba-pl011.c 使用 of_alias_get_id(np, "serial") 决定 port.line，
+	 * 显式绑定 serial1 = &uart2 可确保蓝牙串口固定为 /dev/ttyAMA1，
+	 * 与 Android rtkbt.conf 的 BtDeviceNode=?/dev/ttyAMA1:H5 对齐。
+	 */
+	aliases {
+		serial1 = &uart2;
+	};
+};
+
+/*
+ * 路线 A（当前启用，最小改动）：用户态 rtk_hciattach + H5 line discipline
+ * 依赖：CONFIG_SERIAL_DEV_BUS=y（满足 BT_HCIUART_3WIRE 的 Kconfig 依赖）
+ *      CONFIG_BT_HCIUART=m, CONFIG_BT_HCIUART_3WIRE=y
+ * 启动：复位 GPIO 脉冲 -> rtk_hciattach -n -s 115200 ttyAMA1 rtk_h5
+ */
+&uart2 {
+	status = "okay";
+};
+
+/*
+ * 路线 B（候选，暂注释）：内核 serdev，需先为 amba-pl011.c 补齐
+ * serdev controller 支持，并启用 CONFIG_SERIAL_DEV_CTRL_TTYPORT=y、
+ * CONFIG_BT_HCIUART_SERDEV=y、CONFIG_BT_HCIUART_RTL=y、CONFIG_BT_RTL=m。
+ * hci_h5.c 的 rtl_bluetooth_of_match 已含 "realtek,rtl8761b-bt"，
+ * h5_btrtl_setup 会自动调用 btrtl 下载 rtl_bt/rtl8761b_fw.bin 与
+ * rtl_bt/rtl8761b_config.bin 并切换波特率。
+ *
+ * 复位/供电 GPIO 尚无可信来源：当贝 board.xml 仅定义 LED GPIO5_4(44)
+ * 与 GPIO5_0(40)，原厂经私有 UPIO 机制控制蓝牙电源。以下脚位须在
+ * YST 实机确认（原厂 Android libswboard.so / UPIO 配置或实板测量）后填写。
+ *
+ * &uart2 {
+ *	status = "okay";
+ *	#address-cells = <1>;
+ *	#size-cells = <0>;
+ *
+ *	bluetooth@0 {
+ *		compatible = "realtek,rtl8761b-bt";
+ *		reg = <0>;
+ *		// enable-gpios = <&gpio? ? GPIO_ACTIVE_HIGH>;
+ *		// reset-gpios = <&gpio? ? GPIO_ACTIVE_LOW>;
+ *		// device-wake-gpios = <&gpio? ? GPIO_ACTIVE_HIGH>;
+ *		// host-wake-gpios = <&gpio? ? GPIO_ACTIVE_HIGH>;
+ *		max-speed = <3000000>;
+ *	};
+ * };
+ */

@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/leds/common.h>
+#include "gk6323v100c.dtsi"
+#include "gk6323v100c-cm311-5-yst-bt.dtsi"
+
+/*
+ * China Mobile CM311-5 YST (GK6323V100C, 2 GiB DDR + 16 GiB eMMC)
+ * Derived from gk6323v100c-cm311-5s.dts (CM311-5S-ZG topology).
+ *
+ * Unverified hardware parameters (must be confirmed on a real YST board):
+ *   1. DDR type/size exposed to Linux (memory@0 below is a 1792 MiB placeholder).
+ *   2. RTL8761BTV UART instance and pinmux (uart2/f8b02000 is inferred from
+ *      Android rtkbt.conf BtDeviceNode=?/dev/ttyAMA1:H5).
+ *   3. Bluetooth power/reset GPIO (stock UPIO mechanism, not yet public).
+ */
+/ {
+	model = "China Mobile CM311-5 YST";
+	compatible = "chinamobile,cm311-5-yst", "goke,gk6323v100c";
+
+	aliases {
+		ethernet0 = &ethernet;
+		mmc0 = &emmc;
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led-0 {
+			gpios = <&gpio5 4 GPIO_ACTIVE_HIGH>;
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_POWER;
+			default-state = "on";
+		};
+
+		led-1 {
+			gpios = <&gpio5 0 GPIO_ACTIVE_HIGH>;
+			color = <LED_COLOR_ID_RED>;
+			function = LED_FUNCTION_STATUS;
+			default-state = "off";
+		};
+	};
+
+	/* Placeholder: verify the real Linux-visible RAM limit from stock Android. */
+	memory@0 {
+		device_type = "memory";
+		reg = <0 0 0 0x70000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		handoff@0 {
+			reg = <0 0 0 0x1000>;
+			no-map;
+		};
+
+		bl31@8020000 {
+			reg = <0 0x08020000 0 0x00200000>;
+			no-map;
+		};
+
+		media_smmu_mem: media-smmu@30000000 {
+			compatible = "shared-dma-pool";
+			reg = <0 0x30000000 0 0x18000000>;
+			reusable;
+			linux,cma-default;
+		};
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "CM311-5-YST-Audio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		simple-audio-card,dai-link@0 {
+			reg = <0>;
+			cpu {
+				sound-dai = <&aiao 2>;
+			};
+			codec {
+				sound-dai = <&hdmi>;
+			};
+		};
+
+		simple-audio-card,dai-link@1 {
+			reg = <1>;
+			format = "i2s";
+			bitclock-master = <&analog_sound_cpu>;
+			frame-master = <&analog_sound_cpu>;
+			analog_sound_cpu: cpu {
+				sound-dai = <&aiao 0>;
+			};
+			codec {
+				sound-dai = <&tianlai>;
+			};
+		};
+	};
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&emmc {
+	bus-width = <8>;
+	max-frequency = <200000000>;
+	cap-mmc-highspeed;
+	mmc-ddr-1_8v;
+	mmc-hs200-1_8v;
+	clk-phase-legacy = <315 180>;
+	clk-phase-mmc-hs = <315 180>;
+	clk-phase-mmc-ddr52 = <90 90>;
+	clk-phase-mmc-hs200 = <0 90>;
+	no-sd;
+	no-sdio;
+	non-removable;
+	status = "okay";
+};
+
+&usb2_phy { status = "okay"; };
+&ohci { status = "okay"; };
+&ehci { status = "okay"; };
+
+&gpio0 { status = "okay"; };
+&gpio1 { status = "okay"; };
+&gpio2 { status = "okay"; };
+&gpio3 { status = "okay"; };
+&gpio4 { status = "okay"; };
+&gpio5 { status = "okay"; };
+&gpio6 { status = "okay"; };
+&gpio7 { status = "okay"; };
+&gpio8 { status = "okay"; };
+
+&i2c0 { status = "okay"; };
+&i2c1 { status = "okay"; };
+&i2c2 { status = "okay"; };
+
+/* YST has no SDIO Wi-Fi module; keep the bus disabled. */
+&sdio {
+	status = "disabled";
+};
+
+&ir { status = "okay"; };
+&watchdog { status = "okay"; };
+&gpu { status = "okay"; };
+
+&vdec {
+	memory-region = <&media_smmu_mem>;
+	hisilicon,vpss = <&vpss>;
+	status = "okay";
+};
+
+&jpgd { status = "okay"; };
+&png { status = "okay"; };
+&tde { status = "okay"; };
+
+&venc {
+	memory-region = <&media_smmu_mem>;
+	status = "okay";
+};
+
+&vpss {
+	memory-region = <&media_smmu_mem>;
+	status = "okay";
+};
+
+&vdp { status = "okay"; };
+&tianlai { status = "okay"; };
+
+&aiao {
+	hisilicon,tx-channel = <1>;
+	hisilicon,spdif-tx-channel = <0>;
+	hisilicon,spdif-tx-pad = <0>;
+	status = "okay";
+};
+
+&hdmi { status = "okay"; };
+
+&ethernet {
+	phy-handle = <&internal_phy>;
+	phy-mode = "mii";
+	status = "okay";
+
+	mdio {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		internal_phy: ethernet-phy@2 {
+			reg = <2>;
+		};
+	};
+};

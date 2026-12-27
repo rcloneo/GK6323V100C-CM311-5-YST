@@ -1,0 +1,51 @@
+name: Build CM311-5 YST line-flash package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'dts/**'
+      - 'configs/**'
+      - 'scripts/**'
+      - '.github/workflows/build.yml'
+
+concurrency:
+  group: cm311-5yst-lineflash
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout adaptation repo
+        uses: actions/checkout@v4
+
+      - name: Build kernel, BL31, Debian rootfs and HiTool package
+        run: sudo bash scripts/build-lineflash.sh
+        env:
+          OUT_DIR: ${{ github.workspace }}/out
+
+      - name: Upload kernel artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cm311-5yst-kernel
+          if-no-files-found: warn
+          path: |
+            workspace/out/kernel/cm311-5yst/Image
+            workspace/out/kernel/cm311-5yst/kernel.config
+            workspace/out/kernel/cm311-5yst/bl31.bin
+            workspace/out/kernel/cm311-5yst/gk6323v100c-cm311-5-yst.dtb
+            workspace/out/kernel/cm311-5yst/kernel.uImage
+            workspace/out/kernel/cm311-5yst/metadata.json
+            workspace/out/kernel/cm311-5yst/SHA256SUMS
+
+      - name: Upload HiTool line-flash package
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HiTool-Debian13-CM311-5-YST
+          if-no-files-found: error
+          path: out/lineflash/*
