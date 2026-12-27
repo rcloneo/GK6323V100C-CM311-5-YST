@@ -87,9 +87,11 @@ def main() -> int:
     bl31 = board_dir / "bl31.bin"
     dtb = board_dir / "gk6323v100c-cm311-5-yst.dtb"
     uimage = board_dir / "kernel.uImage"
-    for p in (bl31, dtb, uimage, args.rootfs):
+    for p in (bl31, dtb, uimage):
         if not p.is_file():
             raise SystemExit(f"missing required input: {p}")
+    if not args.rootfs.is_dir():
+        raise SystemExit(f"missing required rootfs directory: {args.rootfs}")
 
     bl31_data = bl31.read_bytes()
     dtb_data = dtb.read_bytes()
