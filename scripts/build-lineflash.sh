@@ -23,15 +23,13 @@ need() { command -v "$1" >/dev/null 2>&1 || { echo "missing command: $1" >&2; ex
 
 install_host_deps() {
   export DEBIAN_FRONTEND=noninteractive
-  dpkg --add-architecture arm64
   apt-get update
   apt-get install -y --no-install-recommends \
     build-essential git python3 pkg-config bc bison flex rsync perl \
     libssl-dev libelf-dev clang llvm lld \
     gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu \
     device-tree-compiler u-boot-tools kmod \
-    debootstrap qemu-user-static binfmt-support e2fsprogs dosfstools \
-    libdrm-dev:arm64 libudev-dev:arm64 libc6-dev:arm64 linux-libc-dev:arm64
+    debootstrap qemu-user-static binfmt-support e2fsprogs dosfstools
   update-binfmts --enable qemu-aarch64 || true
 }
 
