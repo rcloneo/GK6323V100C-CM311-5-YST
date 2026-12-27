@@ -54,7 +54,7 @@ prepare_sources() {
 }
 
 build_kernel() {
-  (cd "$WS" && ./build.sh --target kernel --boards cm311-5yst --el3 tfa --jobs "$(nproc)")
+  (cd "$WS" && python3 scripts/kernel.py --target kernel --boards cm311-5yst --el3 tfa --jobs "$(nproc)")
   local kdir="$WS/out/kernel/cm311-5yst"
   for f in bl31.bin gk6323v100c-cm311-5-yst.dtb kernel.uImage modules.tar.gz Image; do
     [[ -s "$kdir/$f" ]] || { echo "kernel build did not produce $f" >&2; exit 1; }
